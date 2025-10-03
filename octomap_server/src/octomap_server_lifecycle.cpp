@@ -317,16 +317,79 @@ namespace octomap_server
             return;
         }
 
-        // [Rest of insertCloudCallback implementation same as original...]
-        // ... (filtering, ground plane detection, etc.)
+        // set up filter for height range, also removes NANs:
+        pcl::PassThrough<PCLPoint> pass_x;
+        pass_x.setFilterFieldName("x");
+        pass_x.setFilterLimits(point_cloud_min_x_, point_cloud_max_x_);
+        pcl::PassThrough<PCLPoint> pass_y;
+        pass_y.setFilterFieldName("y");
+        pass_y.setFilterLimits(point_cloud_min_y_, point_cloud_max_y_);
+        pcl::PassThrough<PCLPoint> pass_z;
+        pass_z.setFilterFieldName("z");
+        pass_z.setFilterLimits(point_cloud_min_z_, point_cloud_max_z_);
+
+        PCLPointCloud pc_ground;    // segmented ground plane
+        PCLPointCloud pc_nonground; // everything else
+
+        if (filter_ground_plane_)
+        {
+            geometry_msgs::msg::TransformStamped sensor_to_base_transform_stamped;
+            geometry_msgs::msg::TransformStamped base_to_world_transform_stamped;
+            try
+            {
+                tf2_buffer_->canTransform(
+                    base_frame_id_, cloud->header.frame_id, cloud->header.stamp,
+                    rclcpp::Duration::from_seconds(0.2));
+                sensor_to_base_transform_stamped = tf2_buffer_->lookupTransform(
+                    base_frame_id_, cloud->header.frame_id, cloud->header.stamp,
+                    rclcpp::Duration::from_seconds(1.0));
+                base_to_world_transform_stamped = tf2_buffer_->lookupTransform(
+                    world_frame_id_, base_frame_id_, cloud->header.stamp,
+                    rclcpp::Duration::from_seconds(1.0));
+            }
+            catch (const tf2::TransformException &ex)
+            {
+                RCLCPP_ERROR_STREAM(
+                    get_logger(),
+                    "Transform error for ground plane filter: " << ex.what() << ", quitting callback.\n"
+                                                                                "You need to set the base_frame_id or disable filter_ground.");
+            }
+
+            // transform pointcloud from sensor frame to fixed robot frame
+            pcl_ros::transformPointCloud(pc, pc, sensor_to_base_transform_stamped);
+            pass_x.setInputCloud(pc.makeShared());
+            pass_x.filter(pc);
+            pass_y.setInputCloud(pc.makeShared());
+            pass_y.filter(pc);
+            pass_z.setInputCloud(pc.makeShared());
+            pass_z.filter(pc);
+            filterGroundPlane(pc, pc_ground, pc_nonground);
+
+            // transform clouds to world frame for insertion
+            pcl_ros::transformPointCloud(pc_ground, pc_ground, base_to_world_transform_stamped);
+            pcl_ros::transformPointCloud(pc_nonground, pc_nonground, base_to_world_transform_stamped);
+        }
+        else
+        {
+            // directly transform to map frame:
+            pcl_ros::transformPointCloud(pc, pc, sensor_to_world_transform_stamped);
+
+            // just filter height range:
+            pass_x.setInputCloud(pc.makeShared());
+            pass_x.filter(pc);
+            pass_y.setInputCloud(pc.makeShared());
+            pass_y.filter(pc);
+            pass_z.setInputCloud(pc.makeShared());
+            pass_z.filter(pc);
+
+            pc_nonground = pc;
+            // pc_nonground is empty without ground segmentation
+            pc_ground.header = pc.header;
+            pc_nonground.header = pc.header;
+        }
 
         const auto &t = sensor_to_world_transform_stamped.transform.translation;
         tf2::Vector3 sensor_to_world_vec3{t.x, t.y, t.z};
-
-        PCLPointCloud pc_ground, pc_nonground;
-        // Simplified for brevity - add full implementation
-        pc_nonground = pc;
-
         insertScan(sensor_to_world_vec3, pc_ground, pc_nonground);
 
         double total_elapsed = (rclcpp::Clock{}.now() - start_time).seconds();
