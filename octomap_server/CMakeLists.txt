@@ -16,7 +16,12 @@ include_directories(${PCL_INCLUDE_DIRS})
 find_package(ament_cmake_auto REQUIRED)
 ament_auto_find_build_dependencies()
 find_package(OCTOMAP REQUIRED)
+find_package(rclcpp_lifecycle REQUIRED)
+find_package(lifecycle_msgs REQUIRED)
 
+# ============================================================================
+# OCTOMAP SERVER STATIC
+# ============================================================================
 ament_auto_add_library(octomap_server_static SHARED
   src/octomap_server_static.cpp
 )
@@ -36,6 +41,9 @@ rclcpp_components_register_node(octomap_server_static
   EXECUTABLE octomap_server_static_node
 )
 
+# ============================================================================
+# OCTOMAP SERVER (Standard)
+# ============================================================================
 ament_auto_add_library(octomap_server SHARED
   src/octomap_server.cpp
 )
@@ -50,6 +58,37 @@ rclcpp_components_register_node(octomap_server
   EXECUTABLE octomap_server_node
 )
 
+# ============================================================================
+# OCTOMAP SERVER LIFECYCLE
+# ============================================================================
+ament_auto_add_library(octomap_server_lifecycle SHARED
+  src/octomap_server_lifecycle.cpp
+)
+
+target_link_libraries(octomap_server_lifecycle
+  ${OCTOMAP_LIBRARIES}
+  ${PCL_LIBRARIES}
+)
+
+target_include_directories(octomap_server_lifecycle
+  PUBLIC
+    ${OCTOMAP_INCLUDE_DIRS}
+)
+
+# Add lifecycle-specific dependencies
+ament_target_dependencies(octomap_server_lifecycle
+  rclcpp_lifecycle
+  lifecycle_msgs
+)
+
+rclcpp_components_register_node(octomap_server_lifecycle
+  PLUGIN "octomap_server::OctomapServerLifecycle"
+  EXECUTABLE octomap_server_lifecycle_node
+)
+
+# ============================================================================
+# OCTOMAP SERVER MULTILAYER
+# ============================================================================
 ament_auto_add_library(octomap_server_multilayer SHARED
   src/octomap_server.cpp
   src/octomap_server_multilayer.cpp
@@ -65,6 +104,9 @@ rclcpp_components_register_node(octomap_server_multilayer
   EXECUTABLE octomap_server_multilayer_node
 )
 
+# ============================================================================
+# TRACKING OCTOMAP SERVER
+# ============================================================================
 ament_auto_add_library(tracking_octomap_server SHARED
   src/octomap_server.cpp
   src/tracking_octomap_server.cpp
@@ -80,6 +122,9 @@ rclcpp_components_register_node(tracking_octomap_server
   EXECUTABLE tracking_octomap_server_node
 )
 
+# ============================================================================
+# COLOR OCTOMAP SERVER
+# ============================================================================
 ament_auto_add_library(color_octomap_server SHARED
   src/octomap_server.cpp
 )
@@ -89,13 +134,45 @@ target_link_libraries(color_octomap_server
   ${PCL_LIBRARIES}
 )
 
+target_compile_definitions(color_octomap_server PUBLIC COLOR_OCTOMAP_SERVER)
+
 rclcpp_components_register_node(color_octomap_server
   PLUGIN "octomap_server::ColorOctomapServer"
   EXECUTABLE color_octomap_server_node
 )
 
-target_compile_definitions(color_octomap_server PUBLIC COLOR_OCTOMAP_SERVER)
+# ============================================================================
+# COLOR OCTOMAP SERVER LIFECYCLE (Optional)
+# ============================================================================
+ament_auto_add_library(color_octomap_server_lifecycle SHARED
+  src/octomap_server_lifecycle.cpp
+)
 
+target_link_libraries(color_octomap_server_lifecycle
+  ${OCTOMAP_LIBRARIES}
+  ${PCL_LIBRARIES}
+)
+
+target_include_directories(color_octomap_server_lifecycle
+  PUBLIC
+    ${OCTOMAP_INCLUDE_DIRS}
+)
+
+target_compile_definitions(color_octomap_server_lifecycle PUBLIC COLOR_OCTOMAP_SERVER)
+
+ament_target_dependencies(color_octomap_server_lifecycle
+  rclcpp_lifecycle
+  lifecycle_msgs
+)
+
+rclcpp_components_register_node(color_octomap_server_lifecycle
+  PLUGIN "octomap_server::OctomapServerLifecycle"
+  EXECUTABLE color_octomap_server_lifecycle_node
+)
+
+# ============================================================================
+# OCTOMAP SAVER
+# ============================================================================
 ament_auto_add_library(octomap_saver SHARED
   src/octomap_saver.cpp
 )
@@ -109,17 +186,24 @@ rclcpp_components_register_node(octomap_saver
   EXECUTABLE octomap_saver_node
 )
 
+# ============================================================================
+# TESTING
+# ============================================================================
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
   ament_lint_auto_find_test_dependencies()
 endif()
 
+# ============================================================================
+# INSTALLATION
+# ============================================================================
 ament_auto_package(
   INSTALL_TO_SHARE
     launch
     params
 )
 
+# Install Python scripts
 install(PROGRAMS
   scripts/octomap_eraser_cli.py
   DESTINATION lib/${PROJECT_NAME}
